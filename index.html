@@ -843,10 +843,26 @@
                 class="w-full h-9 px-3 rounded-lg border border-theme surface-card text-xs" />
             </div>
           </div>
-          <div>
-            <label class="text-xs font-semibold block mb-1">URL Gambar Produk</label>
-            <input id="amImage" type="url" placeholder="https://..."
-              class="w-full h-9 px-3 rounded-lg border border-theme surface-card text-xs" />
+          <div class="space-y-2">
+            <label class="text-xs font-semibold block">Foto Produk (Upload dari Galeri atau URL)</label>
+            <div class="flex flex-col sm:flex-row gap-2">
+              <input id="amImage" type="text" placeholder="Tempel URL gambar (https://...) atau pilih dari galeri"
+                class="flex-1 h-9 px-3 rounded-lg border border-theme surface-card text-xs" />
+              <label for="amImageFile" class="inline-flex items-center justify-center gap-1.5 h-9 px-3 rounded-lg border border-[#cc0000] text-[#cc0000] hover:bg-[#cc0000] hover:text-white text-xs font-bold cursor-pointer transition-colors whitespace-nowrap">
+                <i data-lucide="image-plus" class="w-3.5 h-3.5"></i> Pilih dari Galeri
+              </label>
+              <input id="amImageFile" type="file" accept="image/*" class="hidden" />
+              <button id="amImageClear" type="button" class="hidden inline-flex items-center justify-center gap-1 h-9 px-2.5 rounded-lg border border-theme surface-card text-xs font-semibold text-muted hover:text-red-600 hover:border-red-400 transition-colors whitespace-nowrap">
+                <i data-lucide="trash-2" class="w-3.5 h-3.5"></i> Hapus Foto
+              </button>
+            </div>
+            <div id="amImagePreviewWrap" class="hidden items-center gap-3 p-2 rounded-lg border border-theme surface-card">
+              <img id="amImagePreview" src="" alt="Preview foto motor" class="w-20 h-14 object-cover rounded-md border border-theme bg-white shrink-0" />
+              <div class="min-w-0 text-[11px] text-muted">
+                <div id="amImageSourceLabel" class="font-semibold text-main">Pratinjau foto produk</div>
+                <div class="truncate">Otomatis dikompres agar ringan di katalog &amp; Supabase</div>
+              </div>
+            </div>
           </div>
           <div class="flex justify-end">
             <button type="submit" class="inline-flex items-center gap-1.5 bg-[#cc0000] hover:bg-[#a30000] text-white text-xs font-bold px-4 py-2 rounded-lg">
@@ -2135,6 +2151,78 @@ create policy "Admin write settings" on public.honda_settings for all using (aut
         btn.addEventListener("click", () => setAdminTab(btn.dataset.adminTab));
       });
 
+      // Admin motor image preview & gallery upload (compressed for localStorage & Supabase)
+      function updateAdminMotorImagePreview(src) {
+        const wrap = document.getElementById("amImagePreviewWrap");
+        const img = document.getElementById("amImagePreview");
+        const clearBtn = document.getElementById("amImageClear");
+        const label = document.getElementById("amImageSourceLabel");
+        if (!wrap || !img || !clearBtn) return;
+        const val = (src || "").trim();
+        if (val) {
+          img.src = val;
+          wrap.classList.remove("hidden");
+          wrap.classList.add("flex");
+          clearBtn.classList.remove("hidden");
+          if (label) {
+            label.textContent = val.startsWith("data:image/")
+              ? "Foto dari galeri (siap disimpan)"
+              : "Foto dari URL";
+          }
+        } else {
+          img.src = "";
+          wrap.classList.add("hidden");
+          wrap.classList.remove("flex");
+          clearBtn.classList.add("hidden");
+        }
+      }
+
+      document.getElementById("amImage").addEventListener("input", (e) => {
+        updateAdminMotorImagePreview(e.target.value);
+      });
+
+      document.getElementById("amImageClear").addEventListener("click", () => {
+        document.getElementById("amImage").value = "";
+        document.getElementById("amImageFile").value = "";
+        updateAdminMotorImagePreview("");
+      });
+
+      document.getElementById("amImageFile").addEventListener("change", (e) => {
+        const file = e.target.files && e.target.files[0];
+        if (!file) return;
+        if (!file.type || !file.type.startsWith("image/")) {
+          showToast("Pilih file gambar (JPG, PNG, atau WebP)");
+          e.target.value = "";
+          return;
+        }
+        const reader = new FileReader();
+        reader.onload = () => {
+          const img = new Image();
+          img.onload = () => {
+            const maxDim = 960;
+            const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+            const canvas = document.createElement("canvas");
+            canvas.width = Math.max(1, Math.round(img.width * scale));
+            canvas.height = Math.max(1, Math.round(img.height * scale));
+            const ctx = canvas.getContext("2d");
+            ctx.fillStyle = "#ffffff";
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+            const dataUrl = canvas.toDataURL("image/jpeg", 0.82);
+            document.getElementById("amImage").value = dataUrl;
+            updateAdminMotorImagePreview(dataUrl);
+            if (window.lucide) lucide.createIcons();
+            showToast("Foto produk berhasil dimuat dari galeri", "success");
+          };
+          img.onerror = () => {
+            showToast("Gagal membaca file gambar. Coba gambar lain.");
+          };
+          img.src = String(reader.result);
+        };
+        reader.readAsDataURL(file);
+        e.target.value = "";
+      });
+
       // Admin motor form submit
       document.getElementById("adminMotorForm").addEventListener("submit", (e) => {
         e.preventDefault();
@@ -2187,6 +2275,8 @@ create policy "Admin write settings" on public.honda_settings for all using (aut
 
       document.getElementById("adminMotorCancelEdit").addEventListener("click", () => {
         document.getElementById("adminMotorForm").reset();
+        document.getElementById("amImageFile").value = "";
+        updateAdminMotorImagePreview("");
         document.getElementById("amId").value = "";
         document.getElementById("adminMotorFormTitle").textContent = "Tambah Motor Baru";
         document.getElementById("adminMotorCancelEdit").classList.add("hidden");
@@ -2203,6 +2293,7 @@ create policy "Admin write settings" on public.honda_settings for all using (aut
           document.getElementById("amPriceCash").value = m.priceCash;
           document.getElementById("amPriceCredit").value = m.priceCredit || "";
           document.getElementById("amImage").value = m.image || "";
+          updateAdminMotorImagePreview(m.image || "");
           document.getElementById("adminMotorFormTitle").textContent = `Edit: ${m.name}`;
           document.getElementById("adminMotorCancelEdit").classList.remove("hidden");
           return;
